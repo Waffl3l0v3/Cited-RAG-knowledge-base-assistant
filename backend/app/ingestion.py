@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 
 from langchain_community.document_loaders import PyPDFDirectoryLoader
 from langchain_core.documents import Document
@@ -8,16 +9,24 @@ from langchain_chroma import Chroma
 from embedding import get_embedding
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-CHROMA_PATH = str(BASE_DIR / "vector_db")
-DATA_PATH = str(BASE_DIR / "data" / "uploads")
+CHROMA_PATH = BASE_DIR / "vector_db"
+DATA_PATH_UPLOAD = str(BASE_DIR / "data" / "uploads")
+DATA_PATH_PROCESSED = BASE_DIR / "data" / "processed"
 
 def main():
     documents = load_documents()
+
+    if not documents:
+        print("No documents found.")
+        return
+    filename = Path(documents[0].metadata.get("source", "output")).stem
+    filepath = DATA_PATH_PROCESSED / f"{filename}_chunked.json"
+
     chunks = split_docs(documents)
-    add_to_chroma(chunks)
+    add_to_chroma(chunks, filepath)
 
 def load_documents():
-    document_loader  = PyPDFDirectoryLoader(DATA_PATH)
+    document_loader  = PyPDFDirectoryLoader(DATA_PATH_UPLOAD)
     return document_loader.load()
 
 def split_docs(documents : list[Document]):
@@ -29,15 +38,16 @@ def split_docs(documents : list[Document]):
     )
     return text_splitter.split_documents(documents)
 
-def add_to_chroma(chunks):
+def add_to_chroma(chunks, filepath):
+    CHROMA_PATH.parent.mkdir(parents=True, exist_ok=True)
     # Load the existing database.
     db = Chroma(
-        persist_directory = CHROMA_PATH,
+        persist_directory = str(CHROMA_PATH),
         embedding_function = get_embedding()
     )
 
     # Calculate Page IDs.
-    chunks_with_ids = calculate_chunk_ids(chunks)
+    chunks_with_ids = calculate_chunk_ids(chunks, filepath)
 
     # Add or Update the documents.
     existing_items = db.get(include=[])  # IDs are always included by default
@@ -58,7 +68,7 @@ def add_to_chroma(chunks):
         print("No new documents to add")
 
 
-def calculate_chunk_ids(chunks):
+def calculate_chunk_ids(chunks, filepath):
     """
     This will create IDs like "data/monopoly.pdf:6:2"
     Page Source : Page Number : Chunk Index
@@ -80,8 +90,33 @@ def calculate_chunk_ids(chunks):
         last_page_id = current_pg_id
 
         chunk.metadata["id"] = chunk_id
+        # print(chunks)
 
+    processed_pdf(chunks, filepath)
     return chunks
+
+def processed_pdf(chunks, filepath):
+    filepath.parent.mkdir(parents=True, exist_ok=True)
+    serialized_chunks = [
+        {
+            # "id": chunk.metadata.get("id"),
+            "page_content": chunk.page_content,
+            "metadata": chunk.metadata,
+        }
+        for chunk in chunks
+    ]
+
+    with open(filepath, "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "total chunks":len(chunks),
+                "all chunks":serialized_chunks
+            }, 
+            f, 
+            indent=2, 
+            ensure_ascii=False
+        )
+
 
 if __name__ == "__main__":
     main()

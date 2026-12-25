@@ -21,6 +21,7 @@ dist/
 
 # Generated Chroma vector DB (rebuilt by ingestion.py)
 vector_db/
+data/processed/
 
 # Uploaded PDFs (uncomment if you don't want to commit sample PDFs like monopoly.pdf)
 # backend/data/uploads/*
