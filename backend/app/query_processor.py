@@ -5,6 +5,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_ollama import OllamaLLM
 
 from embedding import get_embedding
+from citations import get_citations
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 CHROMA_PATH = str(BASE_DIR / "vector_db")
@@ -41,9 +42,10 @@ def query_rag(query_text):
     model = OllamaLLM(model=LLM_MODEL_NAME)
     response_text = model.invoke(prompt)
 
-    sources = [doc.metadata.get("id", None) for doc, _score in results]
+    sources = get_citations(results)
+    # [doc.metadata.get("id", None) for doc, _score in results]
     formatted_response = f"Response: {response_text}\nSources: {sources}"
 
-    # print(formatted_response)
+    print(formatted_response)
 
-    return response_text
+    return response_text, sources

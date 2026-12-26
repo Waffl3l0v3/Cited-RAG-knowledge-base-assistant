@@ -10,23 +10,17 @@ from embedding import get_embedding
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 CHROMA_PATH = BASE_DIR / "vector_db"
-DATA_PATH_UPLOAD = str(BASE_DIR / "data" / "uploads")
+DATA_PATH_UPLOAD = BASE_DIR / "data" / "uploads"
 DATA_PATH_PROCESSED = BASE_DIR / "data" / "processed"
 
-def main():
+def ingest_doc():
     documents = load_documents()
-
-    if not documents:
-        print("No documents found.")
-        return
-    filename = Path(documents[0].metadata.get("source", "output")).stem
-    filepath = DATA_PATH_PROCESSED / f"{filename}_chunked.json"
-
+    process_pdfs(documents)
     chunks = split_docs(documents)
-    add_to_chroma(chunks, filepath)
+    add_to_chroma(chunks)
 
 def load_documents():
-    document_loader  = PyPDFDirectoryLoader(DATA_PATH_UPLOAD)
+    document_loader  = PyPDFDirectoryLoader(str(DATA_PATH_UPLOAD))
     return document_loader.load()
 
 def split_docs(documents : list[Document]):
@@ -38,7 +32,7 @@ def split_docs(documents : list[Document]):
     )
     return text_splitter.split_documents(documents)
 
-def add_to_chroma(chunks, filepath):
+def add_to_chroma(chunks):
     CHROMA_PATH.parent.mkdir(parents=True, exist_ok=True)
     # Load the existing database.
     db = Chroma(
@@ -47,7 +41,7 @@ def add_to_chroma(chunks, filepath):
     )
 
     # Calculate Page IDs.
-    chunks_with_ids = calculate_chunk_ids(chunks, filepath)
+    chunks_with_ids = calculate_chunk_ids(chunks)
 
     # Add or Update the documents.
     existing_items = db.get(include=[])  # IDs are always included by default
@@ -68,7 +62,7 @@ def add_to_chroma(chunks, filepath):
         print("No new documents to add")
 
 
-def calculate_chunk_ids(chunks, filepath):
+def calculate_chunk_ids(chunks):
     """
     This will create IDs like "data/monopoly.pdf:6:2"
     Page Source : Page Number : Chunk Index
@@ -92,31 +86,43 @@ def calculate_chunk_ids(chunks, filepath):
         chunk.metadata["id"] = chunk_id
         # print(chunks)
 
-    processed_pdf(chunks, filepath)
     return chunks
 
-def processed_pdf(chunks, filepath):
-    filepath.parent.mkdir(parents=True, exist_ok=True)
-    serialized_chunks = [
-        {
-            # "id": chunk.metadata.get("id"),
-            "page_content": chunk.page_content,
-            "metadata": chunk.metadata,
-        }
-        for chunk in chunks
-    ]
+def process_pdfs(documents:list[Document]):
+    DATA_PATH_PROCESSED.mkdir(parents=True, exist_ok=True)
 
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(
-            {
-                "total chunks":len(chunks),
-                "all chunks":serialized_chunks
-            }, 
-            f, 
-            indent=2, 
-            ensure_ascii=False
-        )
+    i=0
+    while i!=len(documents):
+        current_source=documents[i].metadata['source'].split("\\")[-1].split(".")[0]
+        total_pages=documents[i].metadata['total_pages']
+        filename= f"{DATA_PATH_PROCESSED / current_source}.json"
+        content=[]
+
+        for j in range(i,total_pages+i):
+            content.append(
+                {
+                    "page_index": documents[j].metadata['page'],
+                    "page_number":documents[j].metadata['page_label'],
+                    "extracted_text":documents[j].page_content,
+                }
+            )
+
+        i+=total_pages
+
+        data = {
+            "metadata" : {
+                "producer": documents[j].metadata['producer'] ,
+                "creator": documents[j].metadata['creator'] ,
+                "creationdate": documents[j].metadata['creationdate'] ,
+                "moddate": documents[j].metadata['moddate'] ,
+                "source": documents[j].metadata['source'] 
+            },
+            "content" : content
+        }
+
+        with open(file=filename,mode="w",encoding="utf_8") as f:
+            json.dump(data, f, indent=4)
 
 
 if __name__ == "__main__":
-    main()
+    ingest_doc()

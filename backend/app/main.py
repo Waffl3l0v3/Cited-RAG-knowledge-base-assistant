@@ -1,10 +1,12 @@
+from ingestion import ingest_doc
 from query_processor import query_rag
 
+
 def main():
-    # Create CLI.
     query_text = input("You: ").strip()
-    result = query_rag(query_text)
-    print(result)
+    query_rag(query_text)
+    # result = query_rag(query_text)
+    # print(*result, sep="\n\n")
 
 if __name__ == "__main__":
     main()
